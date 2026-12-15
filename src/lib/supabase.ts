@@ -1,0 +1,1987 @@
+import { createClient } from '@supabase/supabase-js';
+import {
+  DEFAULT_PAYMENT_CONFIG,
+  LandingPageFaq,
+  LandingPagePackage,
+  LandingPageRecord,
+  normalizeCourierConfig,
+  normalizeCustomDeliveryAreas,
+  normalizeOrderStatus,
+  normalizeSupportLinks,
+  NotificationRecord,
+  OrderItem,
+  OrderRecord,
+  OrderStatus,
+  ProductRecord,
+  ReturnRequestRecord,
+  ReturnRequestStatus,
+  ReviewRecord,
+  StoreCustomerAddress,
+  StoreCustomerRecord,
+  StoreMessageRecord,
+  StorePromoCodeEntry,
+  StoreRecord,
+  StoreThemeId,
+} from '../types/vexiso';
+
+// Directly initialized per project specification
+export const SUPABASE_URL: string = 'https://nmbjamddeviahkohaidh.supabase.co';
+export const SUPABASE_ANON_KEY: string =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5tYmphbWRkZXZpYWhrb2hhaWRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNjg4OTksImV4cCI6MjExMTg0NDg5OX0.DGC0hFbdUsBQsX6AtPo8GFVjhbsb4ZlhmZM8J7ffmhY';
+
+export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+  },
+});
+
+export function formatSupabaseError(err: unknown, _lang: 'en' | 'bn' = 'en'): string {
+  const msg =
+    typeof err === 'object' && err !== null && 'message' in err
+      ? String((err as { message: unknown }).message)
+      : String(err || 'Unknown error');
+
+  return msg;
+}
+
+/**
+ * Extracts a missing column name from PostgREST (PGRST204) or Postgres (42703) schema errors.
+ */
+function extractMissingColumn(error: { code?: string; message?: string } | null): string | null {
+  if (!error) return null;
+  const msg = error.message || '';
+  const pgrstMatch = msg.match(/Could not find the ['"]([^'"]+)['"] column/i);
+  if (pgrstMatch?.[1]) return pgrstMatch[1];
+  const pgMatch = msg.match(/column ['"]?([a-zA-Z0-9_]+)['"]? of relation/i);
+  if (pgMatch?.[1]) return pgMatch[1];
+  return null;
+}
+
+function parsePromoCodesColumn(raw: unknown): StorePromoCodeEntry[] | null {
+  if (!raw) return null;
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return null;
+    }
+  } else {
+    return null;
+  }
+
+  return list
+    .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+    .map((x) => ({
+      code: String(x.code || '').trim().toUpperCase(),
+      discount_type: (x.discount_type === 'percentage' ? 'percentage' : 'fixed') as
+        | 'fixed'
+        | 'percentage',
+      discount_value: Number(x.discount_value || 0),
+      min_order: Math.max(0, Number(x.min_order ?? 0)),
+      active: x.active !== false,
+    }))
+    .filter((x) => Boolean(x.code));
+}
+
+export function normalizeStoreRow(raw: Record<string, unknown>): StoreRecord {
+  const row = raw as unknown as StoreRecord;
+  const rawTheme = String(row.theme_id || row.theme || 'vexiso_commerce_v1');
+  const resolvedTheme: StoreThemeId =
+    rawTheme === 'minimal_fashion_v2' || rawTheme === 'dark_gadget_v3'
+      ? rawTheme
+      : 'vexiso_commerce_v1';
+  const promoCodes = parsePromoCodesColumn(row.promo_codes);
+  const rawPolicies =
+    row.store_policies && typeof row.store_policies === 'object'
+      ? row.store_policies
+      : row.payment_config?.store_policies && typeof row.payment_config.store_policies === 'object'
+        ? row.payment_config.store_policies
+        : null;
+  const topAreas = normalizeCustomDeliveryAreas(row.custom_delivery_areas);
+  const nestedAreas = normalizeCustomDeliveryAreas(row.payment_config?.storefront?.custom_delivery_areas);
+  const resolvedCourier = normalizeCourierConfig(
+    (row.courier_config as StoreRecord['courier_config']) ?? row.payment_config?.courier_config
+  );
+  const resolvedSupportLinks = normalizeSupportLinks({
+    support_links: row.support_links,
+    whatsapp_number: row.whatsapp_number,
+    support_email: row.support_email,
+    payment_config: row.payment_config,
+  });
+
+  return {
+    ...row,
+    theme: resolvedTheme,
+    theme_id: resolvedTheme,
+    delivery_time_inside:
+      row.delivery_time_inside ?? row.payment_config?.storefront?.delivery_time_inside ?? '',
+    delivery_time_outside:
+      row.delivery_time_outside ?? row.payment_config?.storefront?.delivery_time_outside ?? '',
+    custom_delivery_areas: topAreas.length > 0 ? topAreas : nestedAreas,
+    courier_config: resolvedCourier,
+    support_links: resolvedSupportLinks,
+    return_policy_enabled:
+      row.return_policy_enabled ?? rawPolicies?.return_policy_enabled ?? false,
+    custom_return_policy:
+      row.custom_return_policy ?? rawPolicies?.custom_return_policy ?? '',
+    custom_refund_policy:
+      row.custom_refund_policy ?? rawPolicies?.custom_refund_policy ?? '',
+    store_policies: rawPolicies
+      ? {
+          ...rawPolicies,
+          return_policy_enabled:
+            row.return_policy_enabled ?? rawPolicies.return_policy_enabled ?? false,
+          custom_return_policy:
+            row.custom_return_policy ?? rawPolicies.custom_return_policy ?? '',
+          custom_refund_policy:
+            row.custom_refund_policy ?? rawPolicies.custom_refund_policy ?? '',
+        }
+      : null,
+    promo_codes: promoCodes ?? row.promo_codes ?? null,
+  };
+}
+
+function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === '42P01' ||
+    error.code === 'PGRST205' ||
+    /relation .* does not exist|could not find the table/i.test(error.message || '')
+  );
+}
+
+/**
+ * Resolves the seller's store row strictly isolated to the authenticated user.
+ */
+export async function fetchSellerStore(userId: string): Promise<StoreRecord | null> {
+  const byOwner = await supabase
+    .from('stores')
+    .select('*')
+    .eq('owner_id', userId)
+    .maybeSingle();
+
+  if (!byOwner.error) {
+    return byOwner.data ? normalizeStoreRow(byOwner.data as Record<string, unknown>) : null;
+  }
+
+  if (byOwner.error.code === '42703' || /owner_id/i.test(byOwner.error.message)) {
+    const byUser = await supabase
+      .from('stores')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (byUser.error) throw byUser.error;
+    return byUser.data ? normalizeStoreRow(byUser.data as Record<string, unknown>) : null;
+  }
+
+  throw byOwner.error;
+}
+
+export interface CreateStoreInput {
+  userId: string;
+  name: string;
+  subdomain: string;
+  category: string;
+  customCategories?: string[];
+  termsAccepted: boolean;
+}
+
+export async function createSellerStore(input: CreateStoreInput): Promise<StoreRecord> {
+  const trialEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const basePayload: Record<string, unknown> = {
+    name: input.name.trim(),
+    subdomain: input.subdomain.trim().toLowerCase(),
+    category: input.category,
+    ...(input.customCategories ? { custom_categories: input.customCategories } : {}),
+    plan: 'starter',
+    trial_ends_at: trialEndsAt,
+    terms_accepted: input.termsAccepted,
+    primary_color: '#0F766E',
+    theme: 'vexiso_commerce_v1',
+    theme_id: 'vexiso_commerce_v1',
+    delivery_inside_dhaka: 60,
+    delivery_outside_dhaka: 120,
+    payment_config: DEFAULT_PAYMENT_CONFIG,
+    promo_codes: [],
+  };
+
+  let payload: Record<string, unknown> = { ...basePayload, owner_id: input.userId };
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const { data, error } = await supabase
+      .from('stores')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error) return normalizeStoreRow(data as Record<string, unknown>);
+
+    const missing = extractMissingColumn(error);
+    if (missing === 'owner_id') {
+      const { owner_id: _, ...rest } = payload;
+      payload = { ...rest, user_id: input.userId };
+      continue;
+    }
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not create store.');
+}
+
+export async function updateSellerStore(
+  storeId: string,
+  patch: Partial<StoreRecord>
+): Promise<StoreRecord> {
+  let payload: Record<string, unknown> = { ...patch };
+
+  for (let attempt = 0; attempt < 26; attempt++) {
+    const { data, error } = await supabase
+      .from('stores')
+      .update(payload)
+      .eq('id', storeId)
+      .select()
+      .single();
+
+    if (!error) return normalizeStoreRow(data as Record<string, unknown>);
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not update store settings.');
+}
+
+export function normalizeProductRow(raw: Record<string, unknown>): ProductRecord {
+  const row = raw as unknown as ProductRecord;
+  const numericPrice = Number(row.selling_price ?? row.price ?? 0);
+  const imagesArr = Array.isArray(row.images)
+    ? row.images.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+    : [];
+  const primaryImage =
+    (row.image_url && row.image_url.trim()) ||
+    (row.image && row.image.trim()) ||
+    imagesArr[0] ||
+    (Array.isArray(row.variants?._gallery) ? row.variants._gallery[0] : undefined) ||
+    null;
+  const statusVal =
+    row.status === 'draft' || row.variants?._status === 'draft' ? 'draft' : 'active';
+  const skuVal = row.sku ?? row.variants?._sku ?? null;
+  const warrantyVal = row.warranty ?? row.variants?._warranty ?? null;
+  const soldVal = Number(row.sold_count ?? row.variants?._sold_count ?? 0);
+  return {
+    ...row,
+    price: numericPrice,
+    selling_price: numericPrice,
+    status: statusVal,
+    sku: skuVal,
+    warranty: warrantyVal,
+    sold_count: Number.isFinite(soldVal) ? soldVal : 0,
+    image_url: primaryImage,
+    image: primaryImage,
+    images: imagesArr.length > 0 ? imagesArr : primaryImage ? [primaryImage] : [],
+  };
+}
+
+export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
+  const row = raw as unknown as OrderRecord;
+  const deliveryAddr = row.delivery_address;
+  let addrObj: Record<string, unknown> | null = null;
+  let addrText: string | null = null;
+
+  if (deliveryAddr && typeof deliveryAddr === 'object' && !Array.isArray(deliveryAddr)) {
+    addrObj = deliveryAddr as Record<string, unknown>;
+  } else if (typeof deliveryAddr === 'string') {
+    const trimmed = deliveryAddr.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') addrObj = parsed as Record<string, unknown>;
+      } catch {
+        addrText = trimmed;
+      }
+    } else {
+      addrText = trimmed;
+    }
+  }
+
+  const deliveryCharge = Number(row.delivery_charge ?? 0);
+  const discountAmount = Number(row.discount_amount ?? 0);
+  const grandTotal = Number(
+    row.grand_total ??
+      row.total_amount ??
+      (row.subtotal != null ? Number(row.subtotal) + deliveryCharge - discountAmount : 0)
+  );
+  const subtotal = Number(
+    row.subtotal ?? Math.max(0, grandTotal - deliveryCharge + discountAmount)
+  );
+  const code = row.order_code || row.order_number || null;
+
+  let parsedItems: OrderItem[] | null = null;
+  if (Array.isArray(raw.items)) {
+    parsedItems = raw.items as OrderItem[];
+  } else if (typeof raw.items === 'string' && raw.items.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw.items);
+      if (Array.isArray(parsed)) parsedItems = parsed as OrderItem[];
+    } catch {
+      parsedItems = null;
+    }
+  }
+
+  return {
+    ...row,
+    items: parsedItems,
+    order_code: code,
+    order_number: code,
+    customer_name:
+      row.customer_name ||
+      String(addrObj?.customer_name || addrObj?.name || '') ||
+      'Customer',
+    customer_phone:
+      row.customer_phone ||
+      (addrObj?.customer_phone || addrObj?.phone
+        ? String(addrObj.customer_phone || addrObj.phone)
+        : null),
+    division: row.division || (addrObj?.division ? String(addrObj.division) : null),
+    district: row.district || (addrObj?.district ? String(addrObj.district) : null),
+    upazila: row.upazila || (addrObj?.upazila ? String(addrObj.upazila) : null),
+    address_detail:
+      row.address_detail ||
+      (addrObj?.address_detail || addrObj?.address
+        ? String(addrObj.address_detail || addrObj.address)
+        : addrText),
+    subtotal,
+    delivery_charge: deliveryCharge,
+    discount_amount: discountAmount,
+    grand_total: grandTotal,
+    total_amount: grandTotal,
+    status: normalizeOrderStatus(row.status),
+    created_at: row.created_at || new Date().toISOString(),
+  };
+}
+
+export async function fetchStoreProducts(storeId: string): Promise<ProductRecord[]> {
+  const pageSize = 1000;
+  const allRows: Record<string, unknown>[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('products')
+      .select('*')
+      .eq('store_id', storeId)
+      .order('created_at', { ascending: false })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw error;
+    const chunk = (data as Record<string, unknown>[]) ?? [];
+    allRows.push(...chunk);
+
+    if (chunk.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+
+  return allRows.map(normalizeProductRow);
+}
+
+/**
+ * Schema-resilient product insert/update:
+ * Populates both `price` (required NOT NULL in Supabase) and `selling_price`,
+ * maps `video_url` <-> `fb_video_url`, and stores extra images cleanly.
+ */
+export async function upsertStoreProduct(
+  storeId: string,
+  input: Omit<ProductRecord, 'id' | 'store_id' | 'created_at'>,
+  productId?: string
+): Promise<ProductRecord> {
+  const gallery = Array.isArray(input.images)
+    ? input.images.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+    : input.image_url
+      ? [input.image_url]
+      : input.image
+        ? [input.image]
+        : [];
+  const primaryImage = gallery[0] ?? input.image_url ?? input.image ?? null;
+
+  const videoLink = (input.video_url || input.fb_video_url || '').trim() || null;
+  const numericPrice = Number(input.price ?? input.selling_price ?? 0);
+  const statusVal = input.status === 'draft' ? 'draft' : 'active';
+  const skuVal = (input.sku || '').trim() || undefined;
+  const warrantyVal = (input.warranty || '').trim() || undefined;
+  const soldVal = Math.max(0, Math.floor(Number(input.sold_count ?? 0) || 0));
+
+  let payload: Record<string, unknown> = {
+    store_id: storeId,
+    title: input.title,
+    category: input.category,
+    price: numericPrice,
+    selling_price: numericPrice,
+    original_price: input.original_price ?? null,
+    buying_price: input.buying_price ?? null,
+    min_price: input.min_price ?? null,
+    stock: Number(input.stock ?? 0),
+    status: statusVal,
+    sku: skuVal ?? null,
+    warranty: warrantyVal ?? null,
+    sold_count: soldVal,
+    description: input.description ?? null,
+    image_url: primaryImage,
+    image: primaryImage,
+    images: gallery,
+    video_url: videoLink,
+    is_flash_sale: Boolean(input.is_flash_sale),
+    variants: {
+      colors: input.variants?.colors ?? [],
+      sizes: input.variants?.sizes ?? [],
+      _gallery: gallery,
+      _status: statusVal,
+      ...(skuVal ? { _sku: skuVal } : {}),
+      ...(warrantyVal ? { _warranty: warrantyVal } : {}),
+      ...(soldVal > 0 ? { _sold_count: soldVal } : {}),
+    },
+    specs: input.specs ?? [],
+  };
+
+  for (let attempt = 0; attempt < 22; attempt++) {
+    const query = productId
+      ? supabase
+          .from('products')
+          .update(payload)
+          .eq('id', productId)
+          .eq('store_id', storeId)
+          .select()
+          .single()
+      : supabase.from('products').insert(payload).select().single();
+
+    const { data, error } = await query;
+    if (!error) return normalizeProductRow(data as Record<string, unknown>);
+
+    const missing = extractMissingColumn(error);
+    if (!missing) throw error;
+
+    const next = { ...payload };
+    if (missing === 'video_url') {
+      delete next.video_url;
+      if (videoLink) next.fb_video_url = videoLink;
+      payload = next;
+      continue;
+    }
+    if (missing in next) {
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not save product.');
+}
+
+export async function deleteStoreProduct(storeId: string, productId: string): Promise<void> {
+  const { error } = await supabase
+    .from('products')
+    .delete()
+    .eq('id', productId)
+    .eq('store_id', storeId);
+
+  if (error) throw error;
+}
+
+/**
+ * Decrements a product's stock after an order is created and increments sold_count if supported.
+ */
+export async function decrementProductStock(
+  storeId: string,
+  productId: string,
+  quantityOrdered: number,
+  currentProduct?: ProductRecord
+): Promise<ProductRecord | null> {
+  const qty = Math.max(0, Math.floor(Number(quantityOrdered || 0)));
+  if (qty <= 0) return currentProduct ?? null;
+
+  let baseStock = Number(currentProduct?.stock ?? 0);
+  let baseSold = Number(currentProduct?.sold_count ?? currentProduct?.variants?._sold_count ?? 0);
+  let baseVariants = currentProduct?.variants ?? null;
+
+  if (!currentProduct) {
+    const { data: existing } = await supabase
+      .from('products')
+      .select('id, stock, sold_count, variants')
+      .eq('id', productId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+    if (existing) {
+      const row = existing as Record<string, unknown>;
+      baseStock = Number(row.stock ?? 0);
+      baseSold = Number(row.sold_count ?? 0);
+      baseVariants = (row.variants as ProductRecord['variants']) ?? null;
+    }
+  }
+
+  const nextStock = Math.max(0, Math.floor(baseStock - qty));
+  const nextSold = Math.max(0, Math.floor(baseSold + qty));
+
+  let payload: Record<string, unknown> = {
+    stock: nextStock,
+    sold_count: nextSold,
+    ...(baseVariants
+      ? {
+          variants: {
+            ...baseVariants,
+            _sold_count: nextSold,
+          },
+        }
+      : {}),
+  };
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error } = await supabase
+      .from('products')
+      .update(payload)
+      .eq('id', productId)
+      .eq('store_id', storeId)
+      .select()
+      .single();
+
+    if (!error && data) {
+      return normalizeProductRow(data as Record<string, unknown>);
+    }
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    return currentProduct ? { ...currentProduct, stock: nextStock, sold_count: nextSold } : null;
+  }
+
+  return currentProduct ? { ...currentProduct, stock: nextStock, sold_count: nextSold } : null;
+}
+
+export async function fetchStoreOrders(storeId: string): Promise<OrderRecord[]> {
+  const { data, error } = await supabase
+    .from('orders')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+  return ((data as Record<string, unknown>[]) ?? []).map(normalizeOrderRow);
+}
+
+export interface CreateOrderInput {
+  order_number?: string;
+  order_code?: string;
+  customer_name: string;
+  customer_phone: string;
+  division: string;
+  district: string;
+  upazila: string;
+  address_detail: string;
+  delivery_address?: string | Record<string, unknown>;
+  items: OrderItem[];
+  subtotal?: number;
+  total_amount: number;
+  grand_total?: number;
+  delivery_charge: number;
+  discount_amount: number;
+  payment_method: string;
+  trx_id?: string | null;
+  sender_phone?: string | null;
+  status?: OrderStatus;
+  created_at?: string;
+}
+
+export async function createStoreOrder(
+  storeId: string,
+  input: CreateOrderInput
+): Promise<OrderRecord> {
+  const orderCode =
+    input.order_code || input.order_number || `VX-${Date.now().toString().slice(-6)}`;
+  const grandTotal = Number(input.grand_total ?? input.total_amount ?? 0);
+  const deliveryCharge = Number(input.delivery_charge ?? 0);
+  const discountAmount = Number(input.discount_amount ?? 0);
+  const subtotal = Number(
+    input.subtotal ?? Math.max(0, grandTotal - deliveryCharge + discountAmount)
+  );
+
+  const addressObj = {
+    customer_name: input.customer_name.trim(),
+    customer_phone: input.customer_phone.trim(),
+    division: input.division,
+    district: input.district,
+    upazila: input.upazila,
+    address_detail: input.address_detail.trim(),
+  };
+  const formattedAddress =
+    typeof input.delivery_address === 'string'
+      ? input.delivery_address
+      : [
+          input.address_detail.trim(),
+          input.upazila,
+          input.district,
+          input.division,
+        ]
+          .filter(Boolean)
+          .join(', ');
+
+  let payload: Record<string, unknown> = {
+    store_id: storeId,
+    order_code: orderCode,
+    order_number: orderCode,
+    customer_name: input.customer_name.trim(),
+    customer_phone: input.customer_phone.trim(),
+    division: input.division,
+    district: input.district,
+    upazila: input.upazila,
+    address_detail: input.address_detail.trim(),
+    delivery_address:
+      input.delivery_address !== undefined ? input.delivery_address : formattedAddress,
+    items: input.items,
+    subtotal,
+    delivery_charge: deliveryCharge,
+    discount_amount: discountAmount,
+    grand_total: grandTotal,
+    total_amount: grandTotal,
+    payment_method: input.payment_method,
+    trx_id: input.trx_id?.trim() || null,
+    sender_phone: input.sender_phone?.trim() || null,
+    status: input.status || 'pending_12h',
+    ...(input.created_at ? { created_at: input.created_at } : {}),
+  };
+
+  for (let attempt = 0; attempt < 18; attempt++) {
+    const { data, error } = await supabase
+      .from('orders')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error) return normalizeOrderRow(data as Record<string, unknown>);
+
+    // If `delivery_address` is JSONB and rejected a plain string, retry with structured object
+    if (
+      (error.code === '22P02' || /invalid input syntax for type json/i.test(error.message || '')) &&
+      typeof payload.delivery_address === 'string'
+    ) {
+      payload = { ...payload, delivery_address: addressObj };
+      continue;
+    }
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not place order.');
+}
+
+export async function updateOrderStatus(
+  storeId: string,
+  orderId: string,
+  status: OrderStatus
+): Promise<OrderRecord> {
+  const { data, error } = await supabase
+    .from('orders')
+    .update({ status })
+    .eq('id', orderId)
+    .eq('store_id', storeId)
+    .select()
+    .single();
+
+  if (error) throw error;
+  return normalizeOrderRow(data as Record<string, unknown>);
+}
+
+/**
+ * Atomically transitions an expired Pending (12h) order to Confirmed.
+ * Only returns the updated row if this call actually performed the transition,
+ * preventing duplicate customer notifications/messages across concurrent tabs.
+ */
+export async function autoConfirmPendingOrder(
+  storeId: string,
+  orderId: string
+): Promise<OrderRecord | null> {
+  const pendingStatuses = ['pending', 'Pending', 'pending_12h', 'Pending (12h)'];
+  const firstAttempt = await supabase
+    .from('orders')
+    .update({ status: 'Confirmed' })
+    .eq('id', orderId)
+    .eq('store_id', storeId)
+    .in('status', pendingStatuses)
+    .select();
+
+  if (!firstAttempt.error) {
+    if (Array.isArray(firstAttempt.data) && firstAttempt.data.length > 0) {
+      return normalizeOrderRow(firstAttempt.data[0] as Record<string, unknown>);
+    }
+    return null;
+  }
+
+  if (
+    firstAttempt.error.code === '23514' ||
+    firstAttempt.error.code === '22P02' ||
+    /check constraint|enum/i.test(firstAttempt.error.message || '')
+  ) {
+    const fallbackAttempt = await supabase
+      .from('orders')
+      .update({ status: 'confirmed' })
+      .eq('id', orderId)
+      .eq('store_id', storeId)
+      .in('status', pendingStatuses)
+      .select();
+
+    if (fallbackAttempt.error) throw fallbackAttempt.error;
+    if (Array.isArray(fallbackAttempt.data) && fallbackAttempt.data.length > 0) {
+      return normalizeOrderRow(fallbackAttempt.data[0] as Record<string, unknown>);
+    }
+    return null;
+  }
+
+  throw firstAttempt.error;
+}
+
+export async function deleteStoreOrder(storeId: string, orderId: string): Promise<void> {
+  const { error } = await supabase
+    .from('orders')
+    .delete()
+    .eq('id', orderId)
+    .eq('store_id', storeId);
+
+  if (error) throw error;
+}
+
+export function normalizeReviewRow(raw: Record<string, unknown>): ReviewRecord {
+  const row = raw as unknown as ReviewRecord;
+  const productTitle =
+    row.product_name || row.product_title ? String(row.product_name || row.product_title) : null;
+  const replyDate =
+    row.replied_at || row.seller_reply_date
+      ? String(row.replied_at || row.seller_reply_date)
+      : null;
+
+  return {
+    ...row,
+    product_title: productTitle,
+    product_name: productTitle,
+    product_image: row.product_image ? String(row.product_image) : null,
+    seller_reply_date: replyDate,
+    replied_at: replyDate,
+    hidden_from_seller: Boolean(row.hidden_from_seller),
+  };
+}
+
+export async function fetchStoreReviews(storeId: string): Promise<ReviewRecord[]> {
+  const filtered = await supabase
+    .from('reviews')
+    .select('*')
+    .eq('store_id', storeId)
+    .or('hidden_from_seller.is.null,hidden_from_seller.eq.false')
+    .order('created_at', { ascending: false });
+
+  if (!filtered.error) {
+    return ((filtered.data as Record<string, unknown>[]) ?? [])
+      .filter((r) => r.hidden_from_seller !== true)
+      .map(normalizeReviewRow);
+  }
+
+  // Graceful fallback if hidden_from_seller column does not exist yet in older DB
+  const missing = extractMissingColumn(filtered.error);
+  if (missing === 'hidden_from_seller' || /hidden_from_seller/i.test(filtered.error.message || '')) {
+    const fallback = await supabase
+      .from('reviews')
+      .select('*')
+      .eq('store_id', storeId)
+      .order('created_at', { ascending: false });
+
+    if (fallback.error) throw fallback.error;
+    return ((fallback.data as Record<string, unknown>[]) ?? [])
+      .filter((r) => r.hidden_from_seller !== true)
+      .map(normalizeReviewRow);
+  }
+
+  throw filtered.error;
+}
+
+export async function createStoreReview(
+  storeId: string,
+  input: {
+    product_id?: string | null;
+    product_title?: string | null;
+    customer_name: string;
+    rating: number;
+    comment: string;
+    seller_reply?: string | null;
+    seller_reply_date?: string | null;
+    created_at?: string;
+  }
+): Promise<ReviewRecord> {
+  let payload: Record<string, unknown> = {
+    store_id: storeId,
+    product_id: input.product_id ?? null,
+    product_title: input.product_title ?? null,
+    customer_name: input.customer_name.trim(),
+    rating: input.rating,
+    comment: input.comment.trim(),
+    seller_reply: input.seller_reply ? input.seller_reply.trim() : null,
+    ...(input.seller_reply_date ? { seller_reply_date: input.seller_reply_date } : {}),
+    ...(input.created_at ? { created_at: input.created_at } : {}),
+  };
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const { data, error } = await supabase
+      .from('reviews')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error) return normalizeReviewRow(data as Record<string, unknown>);
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not submit review.');
+}
+
+export async function saveSellerReviewReply(
+  storeId: string,
+  reviewId: string,
+  replyText: string
+): Promise<ReviewRecord> {
+  const nowIso = new Date().toISOString();
+  let payload: Record<string, unknown> = {
+    seller_reply: replyText.trim(),
+    replied_at: nowIso,
+    seller_reply_date: nowIso,
+  };
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error } = await supabase
+      .from('reviews')
+      .update(payload)
+      .eq('id', reviewId)
+      .eq('store_id', storeId)
+      .select()
+      .single();
+
+    if (!error) return normalizeReviewRow(data as Record<string, unknown>);
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not save review reply.');
+}
+
+export async function insertCustomerStoreNotification(input: {
+  store_id: string;
+  customer_phone?: string | null;
+  title: string;
+  message: string;
+  type: 'order' | 'review_reply';
+}): Promise<void> {
+  let payload: Record<string, unknown> = {
+    store_id: input.store_id,
+    customer_phone: input.customer_phone?.trim() || null,
+    title: input.title.trim(),
+    message: input.message.trim(),
+    type: input.type,
+    is_read: false,
+  };
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { error } = await supabase.from('store_notifications').insert(payload);
+    if (!error) return;
+    if (isMissingTableError(error)) return;
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    // Non-blocking notification insert
+    return;
+  }
+}
+
+export async function deleteStoreReview(storeId: string, reviewId: string): Promise<void> {
+  // NEVER hard-delete customer reviews from the reviews table — only hide from seller panel
+  const { error } = await supabase
+    .from('reviews')
+    .update({ hidden_from_seller: true })
+    .eq('id', reviewId)
+    .eq('store_id', storeId);
+
+  if (error) throw error;
+}
+
+export async function fetchStoreNotifications(storeId: string): Promise<NotificationRecord[]> {
+  const { data, error } = await supabase
+    .from('notifications')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false })
+    .limit(30);
+
+  if (error) throw error;
+  return (data as NotificationRecord[]) ?? [];
+}
+
+export async function insertSellerNotificationRecord(input: {
+  store_id: string;
+  title: string;
+  message: string;
+  type?: string;
+}): Promise<NotificationRecord | null> {
+  let payload: Record<string, unknown> = {
+    store_id: input.store_id,
+    title: input.title.trim(),
+    message: input.message.trim(),
+    type: input.type || 'new_orders',
+    is_read: false,
+  };
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data, error } = await supabase
+      .from('notifications')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error && data) return data as NotificationRecord;
+    if (isMissingTableError(error)) return null;
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
+
+export async function markNotificationRead(
+  storeId: string,
+  notificationId: string
+): Promise<void> {
+  const { error } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId)
+    .eq('store_id', storeId);
+
+  if (error) throw error;
+}
+
+export async function deleteStoreNotifications(
+  storeId: string,
+  notificationIds: string[]
+): Promise<void> {
+  const dbIds = notificationIds.filter(
+    (id) => !id.startsWith('live-') && !id.startsWith('order-') && !id.startsWith('review-')
+  );
+  if (dbIds.length === 0) return;
+
+  const { error } = await supabase
+    .from('notifications')
+    .delete()
+    .eq('store_id', storeId)
+    .in('id', dbIds);
+
+  if (error) throw error;
+}
+
+// ============================================================================
+// STORE MESSAGES (Real-time bidirectional Customer <-> Seller sync)
+// ============================================================================
+
+export function normalizeStoreMessageRow(raw: Record<string, unknown>): StoreMessageRecord {
+  const rawSender = String(
+    raw.sender_role ?? raw.sender_type ?? raw.sender ?? raw.direction ?? raw.role ?? ''
+  )
+    .trim()
+    .toLowerCase();
+  const isSeller =
+    raw.is_from_seller === true ||
+    rawSender === 'seller' ||
+    rawSender === 'admin' ||
+    rawSender === 'merchant' ||
+    rawSender === 'store' ||
+    rawSender === 'outbound';
+
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    customer_id: raw.customer_id ? String(raw.customer_id) : null,
+    customer_name:
+      String(raw.customer_name || raw.sender_name || raw.name || '').trim() || 'Customer',
+    customer_phone:
+      raw.customer_phone || raw.phone || raw.sender_phone
+        ? String(raw.customer_phone || raw.phone || raw.sender_phone)
+        : null,
+    customer_email:
+      raw.customer_email || raw.email ? String(raw.customer_email || raw.email) : null,
+    subject: raw.subject ? String(raw.subject) : null,
+    message: String(raw.message ?? raw.body ?? raw.content ?? raw.text ?? '').trim(),
+    sender_type: isSeller ? 'seller' : 'customer',
+    seller_reply:
+      raw.seller_reply || raw.reply ? String(raw.seller_reply || raw.reply) : null,
+    seller_reply_at:
+      raw.seller_reply_at || raw.replied_at
+        ? String(raw.seller_reply_at || raw.replied_at)
+        : null,
+    is_read: Boolean(raw.is_read ?? raw.read ?? isSeller),
+    product_id: raw.product_id ? String(raw.product_id) : null,
+    product_title: raw.product_title ? String(raw.product_title) : null,
+    order_id: raw.order_id ? String(raw.order_id) : null,
+    created_at: String(raw.created_at || new Date().toISOString()),
+    has_seller_reply_col: 'seller_reply' in raw,
+    has_sender_type_col:
+      'sender_role' in raw ||
+      'sender_type' in raw ||
+      'sender' in raw ||
+      'is_from_seller' in raw ||
+      'direction' in raw,
+  };
+}
+
+export async function fetchStoreMessages(
+  storeId: string
+): Promise<{ messages: StoreMessageRecord[]; tableMissing: boolean }> {
+  const { data, error } = await supabase
+    .from('store_messages')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { messages: [], tableMissing: true };
+    }
+    throw error;
+  }
+
+  return {
+    messages: ((data as Record<string, unknown>[]) ?? []).map(normalizeStoreMessageRow),
+    tableMissing: false,
+  };
+}
+
+export async function markStoreMessageRead(storeId: string, messageId: string): Promise<void> {
+  const { error } = await supabase
+    .from('store_messages')
+    .update({ is_read: true })
+    .eq('id', messageId)
+    .eq('store_id', storeId);
+
+  if (error && !isMissingTableError(error) && !extractMissingColumn(error)) {
+    throw error;
+  }
+}
+
+export async function sendSellerMessageReply(
+  storeId: string,
+  targetMessage: StoreMessageRecord,
+  replyText: string
+): Promise<{ mode: 'updated' | 'inserted'; record: StoreMessageRecord }> {
+  const cleanReply = replyText.trim();
+  const nowIso = new Date().toISOString();
+
+  // If the schema uses single-row inquiry with seller_reply column and no sender_type column, update inline
+  if (targetMessage.has_seller_reply_col && !targetMessage.has_sender_type_col) {
+    let updatePayload: Record<string, unknown> = {
+      seller_reply: cleanReply,
+      seller_reply_at: nowIso,
+      is_read: true,
+    };
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data, error } = await supabase
+        .from('store_messages')
+        .update(updatePayload)
+        .eq('id', targetMessage.id)
+        .eq('store_id', storeId)
+        .select()
+        .single();
+
+      if (!error) {
+        return {
+          mode: 'updated',
+          record: normalizeStoreMessageRow(data as Record<string, unknown>),
+        };
+      }
+      const missing = extractMissingColumn(error);
+      if (missing && missing in updatePayload) {
+        const next = { ...updatePayload };
+        delete next[missing];
+        updatePayload = next;
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  // Otherwise insert a seller message row (and gracefully fall back to updating seller_reply if schema is single-row)
+  let insertPayload: Record<string, unknown> = {
+    store_id: storeId,
+    customer_id: targetMessage.customer_id ?? null,
+    customer_name: targetMessage.customer_name,
+    customer_phone: targetMessage.customer_phone ?? null,
+    customer_email: targetMessage.customer_email ?? null,
+    subject: targetMessage.subject ?? null,
+    message: cleanReply,
+    body: cleanReply,
+    sender_role: 'seller',
+    sender_type: 'seller',
+    sender: 'seller',
+    is_from_seller: true,
+    is_read: true,
+    product_id: targetMessage.product_id ?? null,
+    product_title: targetMessage.product_title ?? null,
+    order_id: targetMessage.order_id ?? null,
+  };
+
+  let shouldFallbackToInlineUpdate = false;
+
+  for (let attempt = 0; attempt < 18; attempt++) {
+    if (
+      !('sender_role' in insertPayload) &&
+      !('sender_type' in insertPayload) &&
+      !('sender' in insertPayload) &&
+      !('is_from_seller' in insertPayload)
+    ) {
+      shouldFallbackToInlineUpdate = true;
+      break;
+    }
+
+    const { data, error } = await supabase
+      .from('store_messages')
+      .insert(insertPayload)
+      .select()
+      .single();
+
+    if (!error) {
+      if (!targetMessage.is_read) {
+        markStoreMessageRead(storeId, targetMessage.id).catch(() => {});
+      }
+      return {
+        mode: 'inserted',
+        record: normalizeStoreMessageRow(data as Record<string, unknown>),
+      };
+    }
+
+    const missing = extractMissingColumn(error);
+    if (!missing) throw error;
+
+    if (missing === 'message' && 'body' in insertPayload) {
+      const next = { ...insertPayload };
+      delete next.message;
+      insertPayload = next;
+      continue;
+    }
+    if (missing === 'body' && 'message' in insertPayload) {
+      const next = { ...insertPayload };
+      delete next.body;
+      insertPayload = next;
+      continue;
+    }
+    if (missing in insertPayload) {
+      const next = { ...insertPayload };
+      delete next[missing];
+      insertPayload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  if (shouldFallbackToInlineUpdate) {
+    let fallbackPayload: Record<string, unknown> = {
+      seller_reply: cleanReply,
+      seller_reply_at: nowIso,
+      is_read: true,
+    };
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data, error } = await supabase
+        .from('store_messages')
+        .update(fallbackPayload)
+        .eq('id', targetMessage.id)
+        .eq('store_id', storeId)
+        .select()
+        .single();
+      if (!error) {
+        return {
+          mode: 'updated',
+          record: normalizeStoreMessageRow(data as Record<string, unknown>),
+        };
+      }
+      const missing = extractMissingColumn(error);
+      if (missing && missing in fallbackPayload) {
+        const next = { ...fallbackPayload };
+        delete next[missing];
+        fallbackPayload = next;
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw new Error('Could not send reply.');
+}
+
+/**
+ * Inserts an automated seller message into `store_messages` (non-blocking if table/columns differ).
+ */
+export async function insertAutomatedSellerOrderMessage(input: {
+  store_id: string;
+  customer_name: string;
+  customer_phone?: string | null;
+  order_id?: string | null;
+  message: string;
+}): Promise<StoreMessageRecord | null> {
+  const cleanMsg = input.message.trim();
+  let payload: Record<string, unknown> = {
+    store_id: input.store_id,
+    customer_name: input.customer_name.trim() || 'Customer',
+    customer_phone: input.customer_phone?.trim() || null,
+    order_id: input.order_id ?? null,
+    sender_role: 'seller',
+    sender_type: 'seller',
+    sender: 'seller',
+    is_from_seller: true,
+    message: cleanMsg,
+    body: cleanMsg,
+    is_read: true,
+  };
+
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const { data, error } = await supabase
+      .from('store_messages')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error && data) {
+      return normalizeStoreMessageRow(data as Record<string, unknown>);
+    }
+    if (isMissingTableError(error)) return null;
+
+    const missing = extractMissingColumn(error);
+    if (!missing) return null;
+
+    if (missing === 'message' && 'body' in payload) {
+      const next = { ...payload };
+      delete next.message;
+      payload = next;
+      continue;
+    }
+    if (missing === 'body' && 'message' in payload) {
+      const next = { ...payload };
+      delete next.body;
+      payload = next;
+      continue;
+    }
+    if (missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    return null;
+  }
+
+  return null;
+}
+
+// ============================================================================
+// PRIVACY-SAFE CUSTOMERS DIRECTORY (`store_customers`)
+// Strict privacy: NEVER uses select('*') and NEVER fetches or returns
+// passwords, OTPs, verification codes, or auth tokens.
+// ============================================================================
+
+const PRIMARY_CUSTOMER_SELECT_COLUMNS = [
+  'id',
+  'store_id',
+  'full_name',
+  'phone',
+  'email',
+  'district',
+  'address',
+  'saved_addresses',
+  'created_at',
+] as const;
+
+function normalizeSavedAddresses(raw: unknown): Array<string | StoreCustomerAddress> {
+  if (!raw) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        if (trimmed) list = [trimmed];
+      }
+    } else if (trimmed) {
+      list = [trimmed];
+    }
+  } else if (typeof raw === 'object') {
+    list = [raw];
+  }
+
+  return list.filter(
+    (entry): entry is string | StoreCustomerAddress =>
+      (typeof entry === 'string' && entry.trim().length > 0) ||
+      (Boolean(entry) && typeof entry === 'object')
+  );
+}
+
+function normalizeCustomerRow(raw: Record<string, unknown>): StoreCustomerRecord {
+  const fullName = String(raw.full_name || raw.name || '').trim() || 'Customer';
+  const phone = String(raw.phone || raw.customer_phone || '').trim();
+  const savedAddresses = normalizeSavedAddresses(raw.saved_addresses);
+
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    full_name: fullName,
+    phone,
+    email: raw.email ? String(raw.email).trim() : null,
+    district: raw.district ? String(raw.district).trim() : null,
+    address: raw.address ? String(raw.address).trim() : null,
+    saved_addresses: savedAddresses,
+    created_at: String(raw.created_at || new Date().toISOString()),
+  };
+}
+
+export async function fetchStoreCustomers(
+  storeId: string
+): Promise<{ customers: StoreCustomerRecord[]; tableMissing: boolean }> {
+  let columns: string[] = [...PRIMARY_CUSTOMER_SELECT_COLUMNS];
+  const triedFallbackCols = new Set<string>();
+
+  for (let attempt = 0; attempt < PRIMARY_CUSTOMER_SELECT_COLUMNS.length + 4; attempt++) {
+    if (columns.length === 0) break;
+    const { data, error } = await supabase
+      .from('store_customers')
+      .select(columns.join(', '))
+      .eq('store_id', storeId)
+      .order('created_at', { ascending: false });
+
+    if (!error) {
+      const rows = (data as unknown as Record<string, unknown>[]) ?? [];
+      return {
+        customers: rows.map(normalizeCustomerRow),
+        tableMissing: false,
+      };
+    }
+
+    if (isMissingTableError(error)) {
+      return { customers: [], tableMissing: true };
+    }
+
+    const missing = extractMissingColumn(error);
+    if (missing === 'full_name' && !triedFallbackCols.has('name')) {
+      triedFallbackCols.add('name');
+      columns = columns.map((col) => (col === 'full_name' ? 'name' : col));
+      continue;
+    }
+    if (missing === 'phone' && !triedFallbackCols.has('customer_phone')) {
+      triedFallbackCols.add('customer_phone');
+      columns = columns.map((col) => (col === 'phone' ? 'customer_phone' : col));
+      continue;
+    }
+    if (missing && columns.includes(missing)) {
+      columns = columns.filter((col) => col !== missing);
+      continue;
+    }
+
+    throw error;
+  }
+
+  return { customers: [], tableMissing: false };
+}
+
+/**
+ * Upserts a customer record in `store_customers` when a phone number is provided on a manual order.
+ * Never selects sensitive columns and gracefully handles missing tables/columns.
+ */
+export async function upsertStoreCustomer(
+  storeId: string,
+  input: {
+    full_name: string;
+    phone: string;
+    district?: string | null;
+    address?: string | null;
+  }
+): Promise<void> {
+  const rawPhone = input.phone.trim();
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length < 6) return;
+
+  const cleanName = input.full_name.trim() || 'Customer';
+  const cleanDistrict = input.district?.trim() || null;
+  const cleanAddress = input.address?.trim() || null;
+
+  try {
+    const { customers, tableMissing } = await fetchStoreCustomers(storeId);
+    if (tableMissing) return;
+
+    const tail = digits.length >= 10 ? digits.slice(-10) : digits;
+    const existing = customers.find((c) => {
+      const cDigits = (c.phone || '').replace(/\D/g, '');
+      if (!cDigits) return false;
+      if (cDigits === digits) return true;
+      return cDigits.length >= 10 && digits.length >= 10 && cDigits.slice(-10) === tail;
+    });
+
+    if (existing) {
+      const existingAddrs = Array.isArray(existing.saved_addresses) ? existing.saved_addresses : [];
+      const hasAddressAlready =
+        !cleanAddress ||
+        existing.address?.toLowerCase() === cleanAddress.toLowerCase() ||
+        existingAddrs.some((entry) =>
+          typeof entry === 'string'
+            ? entry.toLowerCase() === cleanAddress.toLowerCase()
+            : String(entry.address_detail || entry.address || '').toLowerCase() ===
+              cleanAddress.toLowerCase()
+        );
+
+      const nextSavedAddresses =
+        cleanAddress && !hasAddressAlready
+          ? [
+              ...existingAddrs,
+              {
+                name: cleanName,
+                phone: rawPhone,
+                district: cleanDistrict || undefined,
+                address_detail: cleanAddress,
+              },
+            ]
+          : existingAddrs;
+
+      let updatePayload: Record<string, unknown> = {
+        ...(cleanName && cleanName !== 'Walk-in Customer' ? { full_name: cleanName } : {}),
+        ...(cleanDistrict ? { district: cleanDistrict } : {}),
+        ...(cleanAddress ? { address: cleanAddress, saved_addresses: nextSavedAddresses } : {}),
+      };
+
+      if (Object.keys(updatePayload).length === 0) return;
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const { error } = await supabase
+          .from('store_customers')
+          .update(updatePayload)
+          .eq('id', existing.id)
+          .eq('store_id', storeId);
+
+        if (!error) return;
+        const missing = extractMissingColumn(error);
+        if (missing === 'full_name' && 'full_name' in updatePayload) {
+          const next: Record<string, unknown> = {
+            ...updatePayload,
+            name: updatePayload.full_name,
+          };
+          delete next.full_name;
+          updatePayload = next;
+          continue;
+        }
+        if (missing && missing in updatePayload) {
+          const next: Record<string, unknown> = { ...updatePayload };
+          delete next[missing];
+          updatePayload = next;
+          continue;
+        }
+        return;
+      }
+      return;
+    }
+
+    let insertPayload: Record<string, unknown> = {
+      store_id: storeId,
+      full_name: cleanName,
+      phone: rawPhone,
+      district: cleanDistrict,
+      address: cleanAddress,
+      saved_addresses: cleanAddress
+        ? [
+            {
+              name: cleanName,
+              phone: rawPhone,
+              district: cleanDistrict || undefined,
+              address_detail: cleanAddress,
+            },
+          ]
+        : [],
+    };
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { error } = await supabase.from('store_customers').insert(insertPayload);
+      if (!error) return;
+      if (isMissingTableError(error)) return;
+
+      const missing = extractMissingColumn(error);
+      if (missing === 'full_name' && 'full_name' in insertPayload) {
+        const next: Record<string, unknown> = {
+          ...insertPayload,
+          name: insertPayload.full_name,
+        };
+        delete next.full_name;
+        insertPayload = next;
+        continue;
+      }
+      if (missing === 'phone' && 'phone' in insertPayload) {
+        const next: Record<string, unknown> = {
+          ...insertPayload,
+          customer_phone: insertPayload.phone,
+        };
+        delete next.phone;
+        insertPayload = next;
+        continue;
+      }
+      if (missing && missing in insertPayload) {
+        const next: Record<string, unknown> = { ...insertPayload };
+        delete next[missing];
+        insertPayload = next;
+        continue;
+      }
+      return;
+    }
+  } catch {
+    // Non-blocking customer directory sync
+  }
+}
+
+// ============================================================================
+// RETURN & REFUND REQUESTS (`return_requests`)
+// ============================================================================
+
+function parsePhotoArray(raw: unknown): string[] {
+  if (!raw) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = trimmed ? [trimmed] : [];
+      }
+    } else if (trimmed) {
+      list = trimmed.split(',').map((s) => s.trim());
+    }
+  }
+  return list.filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+}
+
+export function normalizeReturnRequestRow(raw: Record<string, unknown>): ReturnRequestRecord {
+  const rawStatus = String(raw.status || 'pending').trim().toLowerCase();
+  const status: ReturnRequestStatus =
+    rawStatus === 'approved' || rawStatus === 'accepted'
+      ? 'approved'
+      : rawStatus === 'rejected' || rawStatus === 'declined'
+        ? 'rejected'
+        : 'pending';
+
+  const photos = [
+    ...parsePhotoArray(raw.photos),
+    ...parsePhotoArray(raw.images),
+    ...parsePhotoArray(raw.photo_urls),
+    ...parsePhotoArray(raw.evidence_photos),
+  ];
+  const uniquePhotos = Array.from(new Set(photos));
+
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    order_id: raw.order_id ? String(raw.order_id) : null,
+    order_number:
+      raw.order_number || raw.order_code
+        ? String(raw.order_number || raw.order_code)
+        : null,
+    customer_name:
+      String(raw.customer_name || raw.full_name || raw.name || '').trim() || 'Customer',
+    customer_phone:
+      raw.customer_phone || raw.phone
+        ? String(raw.customer_phone || raw.phone)
+        : null,
+    reason: String(raw.reason ?? raw.description ?? raw.message ?? '').trim(),
+    photos: uniquePhotos,
+    status,
+    seller_note: raw.seller_note ? String(raw.seller_note) : null,
+    created_at: String(raw.created_at || new Date().toISOString()),
+  };
+}
+
+export async function fetchStoreReturnRequests(
+  storeId: string
+): Promise<{ requests: ReturnRequestRecord[]; tableMissing: boolean }> {
+  const { data, error } = await supabase
+    .from('return_requests')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { requests: [], tableMissing: true };
+    }
+    throw error;
+  }
+
+  return {
+    requests: ((data as Record<string, unknown>[]) ?? []).map(normalizeReturnRequestRow),
+    tableMissing: false,
+  };
+}
+
+export async function updateReturnRequestStatus(
+  storeId: string,
+  requestId: string,
+  status: ReturnRequestStatus,
+  sellerNote?: string
+): Promise<ReturnRequestRecord> {
+  let payload: Record<string, unknown> = {
+    status,
+    ...(sellerNote !== undefined ? { seller_note: sellerNote.trim() || null } : {}),
+    reviewed_at: new Date().toISOString(),
+  };
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error } = await supabase
+      .from('return_requests')
+      .update(payload)
+      .eq('id', requestId)
+      .eq('store_id', storeId)
+      .select()
+      .single();
+
+    if (!error) return normalizeReturnRequestRow(data as Record<string, unknown>);
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not update return request.');
+}
+
+// ============================================================================
+// PRODUCT LANDING PAGES (`landing_pages`)
+// ============================================================================
+
+function parseJsonArrayField(raw: unknown): unknown[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        return [];
+      }
+    }
+  }
+  return [];
+}
+
+function normalizeLandingBenefits(raw: unknown): string[] {
+  return parseJsonArrayField(raw)
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean);
+}
+
+function normalizeLandingPackages(raw: unknown): LandingPagePackage[] {
+  return parseJsonArrayField(raw)
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+    .map((entry, idx) => {
+      const qty = Number(entry.quantity ?? 1);
+      const price = Number(entry.price ?? 0);
+      return {
+        id: String(entry.id || `pkg-${idx}-${Date.now()}`),
+        name: String(entry.name || '').trim(),
+        quantity: Number.isFinite(qty) && qty >= 1 ? Math.round(qty) : 1,
+        price: Number.isFinite(price) && price >= 0 ? price : 0,
+        badge: entry.badge ? String(entry.badge).trim() : '',
+      };
+    })
+    .filter((pkg) => pkg.name.length > 0);
+}
+
+function normalizeLandingFaqs(raw: unknown): LandingPageFaq[] {
+  return parseJsonArrayField(raw)
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+    .map((entry, idx) => ({
+      id: String(entry.id || `faq-${idx}-${Date.now()}`),
+      question: String(entry.question || '').trim(),
+      answer: String(entry.answer || '').trim(),
+    }))
+    .filter((faq) => faq.question.length > 0 || faq.answer.length > 0);
+}
+
+export function normalizeLandingPageRow(raw: Record<string, unknown>): LandingPageRecord {
+  const rawEndAt = raw.countdown_end_at ? String(raw.countdown_end_at).trim() : '';
+  const hasDaysCol = raw.countdown_days !== undefined && raw.countdown_days !== null;
+  const hasHoursCol = raw.countdown_hours !== undefined && raw.countdown_hours !== null;
+
+  const rawMins = Number(raw.countdown_minutes ?? 30);
+  const safeRawMins = Number.isFinite(rawMins) && rawMins >= 0 ? Math.round(rawMins) : 30;
+
+  let days = hasDaysCol
+    ? Math.max(0, Math.round(Number(raw.countdown_days) || 0))
+    : 0;
+  let hours = hasHoursCol
+    ? Math.max(0, Math.round(Number(raw.countdown_hours) || 0))
+    : 0;
+  let minutes = safeRawMins;
+
+  if (!hasDaysCol && !hasHoursCol && safeRawMins >= 60) {
+    days = Math.floor(safeRawMins / 1440);
+    hours = Math.floor((safeRawMins % 1440) / 60);
+    minutes = safeRawMins % 60;
+  }
+
+  const mode: 'date' | 'duration' =
+    raw.countdown_mode === 'date' || (!raw.countdown_mode && Boolean(rawEndAt))
+      ? 'date'
+      : 'duration';
+
+  const cleanPixel = raw.fb_pixel_id
+    ? String(raw.fb_pixel_id).replace(/\D/g, '').trim()
+    : '';
+
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    product_id: raw.product_id ? String(raw.product_id) : null,
+    slug: String(raw.slug || '').trim() || 'offer',
+    title: String(raw.title || '').trim() || 'Untitled Landing Page',
+    headline: String(raw.headline || '').trim(),
+    subheadline: String(raw.subheadline || '').trim(),
+    hero_image: raw.hero_image ? String(raw.hero_image) : null,
+    video_url: raw.video_url ? String(raw.video_url) : null,
+    accent_color: String(raw.accent_color || '#0F766E').trim() || '#0F766E',
+    cta_text: String(raw.cta_text || 'অর্ডার করতে চাই').trim() || 'অর্ডার করতে চাই',
+    countdown_mode: mode,
+    countdown_end_at: rawEndAt || null,
+    countdown_days: days,
+    countdown_hours: hours,
+    countdown_minutes: minutes,
+    show_countdown: Boolean(raw.show_countdown ?? true),
+    benefits: normalizeLandingBenefits(raw.benefits),
+    packages: normalizeLandingPackages(raw.packages),
+    faqs: normalizeLandingFaqs(raw.faqs),
+    fb_pixel_id: cleanPixel || null,
+    is_active: raw.is_active !== false,
+    created_at: String(raw.created_at || new Date().toISOString()),
+    updated_at: raw.updated_at ? String(raw.updated_at) : undefined,
+  };
+}
+
+export async function fetchStoreLandingPages(
+  storeId: string
+): Promise<{ landingPages: LandingPageRecord[]; tableMissing: boolean }> {
+  const { data, error } = await supabase
+    .from('landing_pages')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { landingPages: [], tableMissing: true };
+    }
+    throw error;
+  }
+
+  return {
+    landingPages: ((data as Record<string, unknown>[]) ?? []).map(normalizeLandingPageRow),
+    tableMissing: false,
+  };
+}
+
+export interface UpsertLandingPageInput {
+  product_id: string | null;
+  slug: string;
+  title: string;
+  headline: string;
+  subheadline: string;
+  hero_image: string | null;
+  video_url: string | null;
+  accent_color: string;
+  cta_text: string;
+  countdown_mode: 'date' | 'duration';
+  countdown_end_at: string | null;
+  countdown_days: number;
+  countdown_hours: number;
+  countdown_minutes: number;
+  show_countdown: boolean;
+  benefits: string[];
+  packages: LandingPagePackage[];
+  faqs: LandingPageFaq[];
+  fb_pixel_id: string | null;
+  is_active: boolean;
+}
+
+export async function upsertStoreLandingPage(
+  storeId: string,
+  input: UpsertLandingPageInput,
+  editingId?: string
+): Promise<LandingPageRecord> {
+  const cleanDays = Math.max(0, Math.round(Number(input.countdown_days || 0)));
+  const cleanHours = Math.max(0, Math.min(23, Math.round(Number(input.countdown_hours || 0))));
+  const cleanMins = Math.max(0, Math.min(59, Math.round(Number(input.countdown_minutes || 0))));
+  const totalDurationMins = Math.max(1, cleanDays * 1440 + cleanHours * 60 + cleanMins);
+
+  const dateRemainingMins =
+    input.countdown_mode === 'date' && input.countdown_end_at
+      ? Math.max(1, Math.round((new Date(input.countdown_end_at).getTime() - Date.now()) / 60000))
+      : totalDurationMins;
+
+  const cleanPixel = input.fb_pixel_id
+    ? input.fb_pixel_id.replace(/\D/g, '').trim()
+    : '';
+
+  let payload: Record<string, unknown> = {
+    store_id: storeId,
+    product_id: input.product_id || null,
+    slug: input.slug.trim(),
+    title: input.title.trim(),
+    headline: input.headline.trim(),
+    subheadline: input.subheadline.trim(),
+    hero_image: input.hero_image?.trim() || null,
+    video_url: input.video_url?.trim() || null,
+    accent_color: input.accent_color.trim() || '#0F766E',
+    cta_text: input.cta_text.trim() || 'অর্ডার করতে চাই',
+    countdown_mode: input.countdown_mode,
+    countdown_end_at:
+      input.countdown_mode === 'date' ? input.countdown_end_at || null : null,
+    countdown_days: input.countdown_mode === 'duration' ? cleanDays : 0,
+    countdown_hours: input.countdown_mode === 'duration' ? cleanHours : 0,
+    countdown_minutes:
+      input.countdown_mode === 'duration' ? cleanMins : dateRemainingMins,
+    show_countdown: Boolean(input.show_countdown),
+    benefits: input.benefits,
+    packages: input.packages,
+    faqs: input.faqs,
+    fb_pixel_id: cleanPixel || null,
+    is_active: Boolean(input.is_active),
+  };
+
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const query = editingId
+      ? supabase
+          .from('landing_pages')
+          .update(payload)
+          .eq('id', editingId)
+          .eq('store_id', storeId)
+          .select()
+          .single()
+      : supabase.from('landing_pages').insert(payload).select().single();
+
+    const { data, error } = await query;
+    if (!error) return normalizeLandingPageRow(data as Record<string, unknown>);
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      // Preserve total duration inside `countdown_minutes` if `countdown_days`/`countdown_hours` columns don't exist
+      if (
+        (missing === 'countdown_days' || missing === 'countdown_hours') &&
+        input.countdown_mode === 'duration' &&
+        'countdown_minutes' in next
+      ) {
+        next.countdown_minutes = totalDurationMins;
+      }
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not save landing page.');
+}
+
+export async function toggleLandingPageActive(
+  storeId: string,
+  pageId: string,
+  isActive: boolean
+): Promise<LandingPageRecord> {
+  const { data, error } = await supabase
+    .from('landing_pages')
+    .update({ is_active: isActive })
+    .eq('id', pageId)
+    .eq('store_id', storeId)
+    .select()
+    .single();
+
+  if (error) throw error;
+  return normalizeLandingPageRow(data as Record<string, unknown>);
+}
+
+export async function deleteStoreLandingPage(storeId: string, pageId: string): Promise<void> {
+  const { error } = await supabase
+    .from('landing_pages')
+    .delete()
+    .eq('id', pageId)
+    .eq('store_id', storeId);
+
+  if (error) throw error;
+}
+

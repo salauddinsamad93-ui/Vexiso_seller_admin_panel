@@ -1,0 +1,887 @@
+export type Language = 'en' | 'bn';
+
+export type PlanTier = 'starter' | 'business' | 'pro' | 'vip_free';
+
+export type StoreThemeId =
+  | 'vexiso_commerce_v1'
+  | 'minimal_fashion_v2'
+  | 'dark_gadget_v3';
+
+export type OrderStatus =
+  | 'pending_12h'
+  | 'confirmed'
+  | 'packed'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled'
+  | 'returned';
+
+export type AdvancePaymentMode = 'manual_mfs' | 'personal_auto' | 'official_gateway';
+
+export type DiscountType = 'none' | 'fixed' | 'percentage';
+
+export interface CustomDeliveryArea {
+  area: string;
+  charge: number;
+}
+
+export type CourierProviderId = 'steadfast' | 'pathao' | 'redx' | 'paperfly' | 'ecourier';
+
+export interface CourierCredentialConfig {
+  enabled: boolean;
+  api_key: string;
+  secret_key: string;
+}
+
+export type StoreCourierConfig = Record<CourierProviderId, CourierCredentialConfig>;
+
+export const DEFAULT_COURIER_CONFIG: StoreCourierConfig = {
+  steadfast: { enabled: false, api_key: '', secret_key: '' },
+  pathao: { enabled: false, api_key: '', secret_key: '' },
+  redx: { enabled: false, api_key: '', secret_key: '' },
+  paperfly: { enabled: false, api_key: '', secret_key: '' },
+  ecourier: { enabled: false, api_key: '', secret_key: '' },
+};
+
+export interface SupportLinksConfig {
+  support_phone: string;
+  whatsapp: string;
+  facebook: string;
+  messenger: string;
+  support_email: string;
+  telegram: string;
+}
+
+export const DEFAULT_SUPPORT_LINKS: SupportLinksConfig = {
+  support_phone: '',
+  whatsapp: '',
+  facebook: '',
+  messenger: '',
+  support_email: '',
+  telegram: '',
+};
+
+export interface StorefrontSettings {
+  announcement_enabled: boolean;
+  announcement_text: string;
+  whatsapp_number: string;
+  delivery_inside_dhaka: number;
+  delivery_outside_dhaka: number;
+  delivery_time_inside?: string;
+  delivery_time_outside?: string;
+  custom_delivery_areas?: CustomDeliveryArea[];
+}
+
+export type ProductStatus = 'active' | 'draft';
+
+export interface StorePromoCodeEntry {
+  code: string;
+  discount_type: 'fixed' | 'percentage';
+  discount_value: number;
+  min_order: number;
+  active: boolean;
+}
+
+export interface PromoCoupon {
+  id: string;
+  code: string;
+  discount_type: 'fixed' | 'percentage';
+  discount_value: number;
+  min_order?: number;
+  active: boolean;
+  created_at: string;
+}
+
+export interface BlockedPhoneEntry {
+  phone: string;
+  reason?: string;
+  blocked_at: string;
+}
+
+export interface StoreMarketingConfig {
+  fb_pixel_id: string;
+  google_tag_id: string;
+  facebook_url: string;
+  instagram_url: string;
+  youtube_url: string;
+  return_policy: string;
+}
+
+export interface StorePoliciesConfig {
+  terms_conditions: string;
+  privacy_policy: string;
+  return_policy_enabled?: boolean;
+  custom_return_policy?: string;
+  custom_refund_policy?: string;
+  return_refund_policy?: string;
+  shipping_delivery_policy?: string;
+}
+
+export const DEFAULT_MARKETING_CONFIG: StoreMarketingConfig = {
+  fb_pixel_id: '',
+  google_tag_id: '',
+  facebook_url: '',
+  instagram_url: '',
+  youtube_url: '',
+  return_policy: '',
+};
+
+export interface PaymentConfig {
+  cod_enabled: boolean;
+  advance_enabled: boolean;
+  advance_mode: AdvancePaymentMode;
+  manual_mfs: {
+    bkash_number: string;
+    nagad_number: string;
+    account_type: 'personal' | 'merchant' | 'agent';
+    instructions: string;
+  };
+  personal_auto: {
+    provider: 'uddoktapay' | 'sms_app';
+    api_key: string;
+    webhook_url: string;
+  };
+  official_gateway: {
+    provider: 'sslcommerz' | 'aamarpay' | 'bkash_api';
+    store_id: string;
+    api_key: string;
+  };
+  discount_type: DiscountType;
+  discount_value: number;
+  storefront?: Partial<StorefrontSettings>;
+  coupons?: PromoCoupon[];
+  blocked_phones?: BlockedPhoneEntry[];
+  marketing?: Partial<StoreMarketingConfig>;
+  store_policies?: Partial<StorePoliciesConfig>;
+  courier_config?: Partial<StoreCourierConfig>;
+  support_links?: Partial<SupportLinksConfig>;
+}
+
+export interface StoreRecord {
+  id: string;
+  owner_id?: string;
+  user_id?: string;
+  name: string;
+  subdomain: string;
+  tagline?: string | null;
+  category: string;
+  custom_categories?: string[] | string | null;
+  plan: PlanTier;
+  trial_ends_at?: string | null;
+  terms_accepted?: boolean;
+  logo_url?: string | null;
+  banner_url?: string | null;
+  primary_color?: string | null;
+  custom_domain?: string | null;
+  theme?: StoreThemeId | null;
+  theme_id?: StoreThemeId | null;
+  announcement_text?: string | null;
+  announcement_bar?: string | null;
+  whatsapp_number?: string | null;
+  support_email?: string | null;
+  address?: string | null;
+  delivery_inside_dhaka?: number | null;
+  delivery_outside_dhaka?: number | null;
+  delivery_time_inside?: string | null;
+  delivery_time_outside?: string | null;
+  custom_delivery_areas?: CustomDeliveryArea[] | null;
+  courier_config?: Partial<StoreCourierConfig> | null;
+  support_links?: Partial<SupportLinksConfig> | null;
+  return_policy_enabled?: boolean | null;
+  custom_return_policy?: string | null;
+  custom_refund_policy?: string | null;
+  payment_config?: Partial<PaymentConfig> | null;
+  store_policies?: Partial<StorePoliciesConfig> | null;
+  promo_codes?: StorePromoCodeEntry[] | null;
+  created_at?: string;
+}
+
+export interface ProductSpec {
+  key: string;
+  value: string;
+}
+
+export interface ProductVariants {
+  colors: string[];
+  sizes: string[];
+  _gallery?: string[];
+  _status?: ProductStatus;
+  _sku?: string;
+  _warranty?: string;
+  _sold_count?: number;
+}
+
+export interface ProductRecord {
+  id: string;
+  store_id: string;
+  title: string;
+  category: string;
+  price?: number | null;
+  selling_price: number;
+  original_price?: number | null;
+  stock: number;
+  status?: ProductStatus | null;
+  sku?: string | null;
+  warranty?: string | null;
+  sold_count?: number | null;
+  image_url?: string | null;
+  image?: string | null;
+  images?: string[] | null;
+  video_url?: string | null;
+  fb_video_url?: string | null;
+  is_flash_sale?: boolean;
+  variants?: ProductVariants | null;
+  specs?: ProductSpec[] | Record<string, string> | null;
+  buying_price?: number | null;
+  cost_price?: number | null;
+  purchase_price?: number | null;
+  cost?: number | null;
+  min_price?: number | null;
+  description?: string | null;
+  created_at?: string;
+}
+
+export interface OrderItem {
+  product_id?: string;
+  title: string;
+  thumbnail_url?: string | null;
+  image?: string | null;
+  image_url?: string | null;
+  quantity: number;
+  price: number;
+  variant?: string | null;
+}
+
+export interface OrderRecord {
+  id: string;
+  store_id: string;
+  order_number?: string | null;
+  order_code?: string | null;
+  customer_name: string;
+  customer_phone?: string | null;
+  division?: string | null;
+  district?: string | null;
+  upazila?: string | null;
+  address_detail?: string | null;
+  delivery_address?: string | Record<string, unknown> | null;
+  items?: OrderItem[] | null;
+  subtotal?: number | null;
+  total_amount: number;
+  grand_total?: number | null;
+  delivery_charge?: number | null;
+  discount_amount?: number | null;
+  payment_method: string;
+  trx_id?: string | null;
+  sender_phone?: string | null;
+  status: OrderStatus;
+  created_at: string;
+}
+
+export interface ReviewRecord {
+  id: string;
+  store_id: string;
+  product_id?: string | null;
+  product_title?: string | null;
+  product_name?: string | null;
+  product_image?: string | null;
+  customer_id?: string | null;
+  customer_phone?: string | null;
+  customer_name: string;
+  rating: number;
+  comment: string;
+  seller_reply?: string | null;
+  seller_reply_date?: string | null;
+  replied_at?: string | null;
+  hidden_from_seller?: boolean | null;
+  created_at: string;
+}
+
+export interface StoreMessageRecord {
+  id: string;
+  store_id: string;
+  customer_id?: string | null;
+  customer_name: string;
+  customer_phone?: string | null;
+  customer_email?: string | null;
+  subject?: string | null;
+  message: string;
+  sender_type: 'customer' | 'seller';
+  seller_reply?: string | null;
+  seller_reply_at?: string | null;
+  is_read: boolean;
+  product_id?: string | null;
+  product_title?: string | null;
+  order_id?: string | null;
+  created_at: string;
+  has_seller_reply_col?: boolean;
+  has_sender_type_col?: boolean;
+}
+
+export interface StoreCustomerAddress {
+  label?: string;
+  name?: string;
+  phone?: string;
+  division?: string;
+  district?: string;
+  upazila?: string;
+  address_detail?: string;
+  address?: string;
+}
+
+/**
+ * Privacy-safe customer profile shape (never stores passwords, OTPs, verification codes, or tokens).
+ */
+export interface StoreCustomerRecord {
+  id: string;
+  store_id: string;
+  full_name: string;
+  phone: string;
+  email?: string | null;
+  district?: string | null;
+  address?: string | null;
+  saved_addresses: Array<string | StoreCustomerAddress>;
+  created_at: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  store_id: string;
+  title: string;
+  message: string;
+  type?: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export type ReturnRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ReturnRequestRecord {
+  id: string;
+  store_id: string;
+  order_id?: string | null;
+  order_number?: string | null;
+  customer_name: string;
+  customer_phone?: string | null;
+  reason: string;
+  photos: string[];
+  status: ReturnRequestStatus;
+  seller_note?: string | null;
+  created_at: string;
+}
+
+export type NotificationCategory =
+  | 'new_orders'
+  | 'cancellations_returns'
+  | 'low_stock'
+  | 'new_reviews'
+  | 'new_messages'
+  | 'daily_summary';
+
+export interface NotificationPreferences {
+  sound_enabled: boolean;
+  categories: Record<NotificationCategory, boolean>;
+}
+
+export interface LiveToastAlert {
+  id: string;
+  category: NotificationCategory;
+  title: string;
+  message: string;
+  createdAt: string;
+}
+
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  sound_enabled: true,
+  categories: {
+    new_orders: true,
+    cancellations_returns: true,
+    low_stock: true,
+    new_reviews: true,
+    new_messages: true,
+    daily_summary: true,
+  },
+};
+
+export interface LandingPagePackage {
+  id: string;
+  name: string;
+  quantity: number;
+  price: number;
+  badge?: string;
+}
+
+export interface LandingPageFaq {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export type LandingCountdownMode = 'date' | 'duration';
+
+export interface LandingPageRecord {
+  id: string;
+  store_id: string;
+  product_id?: string | null;
+  slug: string;
+  title: string;
+  headline: string;
+  subheadline: string;
+  hero_image?: string | null;
+  video_url?: string | null;
+  accent_color: string;
+  cta_text: string;
+  countdown_mode?: LandingCountdownMode;
+  countdown_end_at?: string | null;
+  countdown_days?: number;
+  countdown_hours?: number;
+  countdown_minutes: number;
+  show_countdown: boolean;
+  benefits: string[];
+  packages: LandingPagePackage[];
+  faqs: LandingPageFaq[];
+  fb_pixel_id?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at?: string;
+}
+
+export type AdminSection =
+  | 'dashboard'
+  | 'products'
+  | 'landing_pages'
+  | 'orders'
+  | 'reviews'
+  | 'messages'
+  | 'design'
+  | 'payments'
+  | 'notifications'
+  | 'coupons'
+  | 'customers'
+  | 'blocklist'
+  | 'marketing';
+
+export type KpiReportType =
+  | 'todays_orders'
+  | 'pending_12h'
+  | 'revenue'
+  | 'profit'
+  | 'fulfillment'
+  | 'inventory';
+
+export const DEFAULT_STOREFRONT_SETTINGS: StorefrontSettings = {
+  announcement_enabled: true,
+  announcement_text: 'Cash on Delivery available across Bangladesh — Fast Home Delivery',
+  whatsapp_number: '',
+  delivery_inside_dhaka: 60,
+  delivery_outside_dhaka: 120,
+};
+
+export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
+  cod_enabled: true,
+  advance_enabled: false,
+  advance_mode: 'manual_mfs',
+  manual_mfs: {
+    bkash_number: '',
+    nagad_number: '',
+    account_type: 'personal',
+    instructions: '',
+  },
+  personal_auto: {
+    provider: 'uddoktapay',
+    api_key: '',
+    webhook_url: '',
+  },
+  official_gateway: {
+    provider: 'sslcommerz',
+    store_id: '',
+    api_key: '',
+  },
+  discount_type: 'none',
+  discount_value: 0,
+  storefront: DEFAULT_STOREFRONT_SETTINGS,
+};
+
+export function normalizeCustomDeliveryAreas(raw: unknown): CustomDeliveryArea[] {
+  if (!raw) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        return [];
+      }
+    }
+  }
+  const seen = new Set<string>();
+  const result: CustomDeliveryArea[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const area = String(obj.area ?? obj.name ?? '').trim();
+    const charge = Math.max(0, Math.round(Number(obj.charge ?? obj.fee ?? 0) || 0));
+    if (!area) continue;
+    const key = area.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ area, charge });
+  }
+  return result;
+}
+
+export function normalizeCourierConfig(
+  raw?: Partial<StoreCourierConfig> | null
+): StoreCourierConfig {
+  const providers: CourierProviderId[] = [
+    'steadfast',
+    'pathao',
+    'redx',
+    'paperfly',
+    'ecourier',
+  ];
+  const out = { ...DEFAULT_COURIER_CONFIG };
+  for (const p of providers) {
+    const entry = raw?.[p];
+    out[p] = {
+      enabled: Boolean(entry?.enabled),
+      api_key: String(entry?.api_key ?? '').trim(),
+      secret_key: String(entry?.secret_key ?? '').trim(),
+    };
+  }
+  return out;
+}
+
+export function normalizeSupportLinks(
+  store: Pick<StoreRecord, 'support_links' | 'whatsapp_number' | 'support_email' | 'payment_config'>
+): SupportLinksConfig {
+  const rawLinks = store.support_links || store.payment_config?.support_links || {};
+  const fbLegacy = store.payment_config?.marketing?.facebook_url || '';
+  return {
+    support_phone: String(rawLinks.support_phone ?? store.whatsapp_number ?? '').trim(),
+    whatsapp: String(rawLinks.whatsapp ?? store.whatsapp_number ?? '').trim(),
+    facebook: String(rawLinks.facebook ?? fbLegacy ?? '').trim(),
+    messenger: String(rawLinks.messenger ?? '').trim(),
+    support_email: String(rawLinks.support_email ?? store.support_email ?? '').trim(),
+    telegram: String(rawLinks.telegram ?? '').trim(),
+  };
+}
+
+export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): PaymentConfig {
+  return {
+    cod_enabled: raw?.cod_enabled ?? true,
+    advance_enabled: raw?.advance_enabled ?? false,
+    advance_mode: raw?.advance_mode ?? 'manual_mfs',
+    manual_mfs: {
+      bkash_number: raw?.manual_mfs?.bkash_number ?? '',
+      nagad_number: raw?.manual_mfs?.nagad_number ?? '',
+      account_type: raw?.manual_mfs?.account_type ?? 'personal',
+      instructions: raw?.manual_mfs?.instructions ?? '',
+    },
+    personal_auto: {
+      provider: raw?.personal_auto?.provider ?? 'uddoktapay',
+      api_key: raw?.personal_auto?.api_key ?? '',
+      webhook_url: raw?.personal_auto?.webhook_url ?? '',
+    },
+    official_gateway: {
+      provider: raw?.official_gateway?.provider ?? 'sslcommerz',
+      store_id: raw?.official_gateway?.store_id ?? '',
+      api_key: raw?.official_gateway?.api_key ?? '',
+    },
+    discount_type: raw?.discount_type ?? 'none',
+    discount_value: Number(raw?.discount_value ?? 0),
+    storefront: {
+      announcement_enabled:
+        raw?.storefront?.announcement_enabled ?? DEFAULT_STOREFRONT_SETTINGS.announcement_enabled,
+      announcement_text:
+        raw?.storefront?.announcement_text ?? DEFAULT_STOREFRONT_SETTINGS.announcement_text,
+      whatsapp_number:
+        raw?.storefront?.whatsapp_number ?? DEFAULT_STOREFRONT_SETTINGS.whatsapp_number,
+      delivery_inside_dhaka: Number(
+        raw?.storefront?.delivery_inside_dhaka ?? DEFAULT_STOREFRONT_SETTINGS.delivery_inside_dhaka
+      ),
+      delivery_outside_dhaka: Number(
+        raw?.storefront?.delivery_outside_dhaka ??
+          DEFAULT_STOREFRONT_SETTINGS.delivery_outside_dhaka
+      ),
+      delivery_time_inside: String(raw?.storefront?.delivery_time_inside ?? '').trim(),
+      delivery_time_outside: String(raw?.storefront?.delivery_time_outside ?? '').trim(),
+      custom_delivery_areas: normalizeCustomDeliveryAreas(raw?.storefront?.custom_delivery_areas),
+    },
+    coupons: Array.isArray(raw?.coupons) ? raw.coupons : [],
+    blocked_phones: Array.isArray(raw?.blocked_phones) ? raw.blocked_phones : [],
+    marketing: {
+      fb_pixel_id: raw?.marketing?.fb_pixel_id ?? '',
+      google_tag_id: raw?.marketing?.google_tag_id ?? '',
+      facebook_url: raw?.marketing?.facebook_url ?? '',
+      instagram_url: raw?.marketing?.instagram_url ?? '',
+      youtube_url: raw?.marketing?.youtube_url ?? '',
+      return_policy: raw?.marketing?.return_policy ?? '',
+    },
+    store_policies: raw?.store_policies ?? undefined,
+    courier_config: raw?.courier_config ? normalizeCourierConfig(raw.courier_config) : undefined,
+    support_links: raw?.support_links ?? undefined,
+  };
+}
+
+export function getStorefrontSettings(store: StoreRecord): StorefrontSettings {
+  const cfg = normalizePaymentConfig(store.payment_config);
+  const sf = cfg.storefront ?? DEFAULT_STOREFRONT_SETTINGS;
+  const resolvedAnnouncement =
+    store.announcement_text ??
+    store.announcement_bar ??
+    sf.announcement_text ??
+    DEFAULT_STOREFRONT_SETTINGS.announcement_text;
+  const topLevelAreas = normalizeCustomDeliveryAreas(store.custom_delivery_areas);
+  const nestedAreas = normalizeCustomDeliveryAreas(sf.custom_delivery_areas);
+  return {
+    announcement_enabled:
+      sf.announcement_enabled ?? DEFAULT_STOREFRONT_SETTINGS.announcement_enabled,
+    announcement_text: resolvedAnnouncement,
+    whatsapp_number: store.whatsapp_number ?? sf.whatsapp_number ?? '',
+    delivery_inside_dhaka: Number(
+      store.delivery_inside_dhaka ??
+        sf.delivery_inside_dhaka ??
+        DEFAULT_STOREFRONT_SETTINGS.delivery_inside_dhaka
+    ),
+    delivery_outside_dhaka: Number(
+      store.delivery_outside_dhaka ??
+        sf.delivery_outside_dhaka ??
+        DEFAULT_STOREFRONT_SETTINGS.delivery_outside_dhaka
+    ),
+    delivery_time_inside: String(
+      store.delivery_time_inside ?? sf.delivery_time_inside ?? ''
+    ).trim(),
+    delivery_time_outside: String(
+      store.delivery_time_outside ?? sf.delivery_time_outside ?? ''
+    ).trim(),
+    custom_delivery_areas: topLevelAreas.length > 0 ? topLevelAreas : nestedAreas,
+  };
+}
+
+/**
+ * Safely reads `store.custom_categories` whether stored as a JSONB array,
+ * text array, or JSON-encoded string.
+ */
+export function parseCustomCategoriesField(
+  raw: StoreRecord['custom_categories']
+): string[] {
+  if (!raw) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = trimmed.split(',');
+      }
+    } else if (trimmed) {
+      list = trimmed.split(',');
+    }
+  }
+
+  const unique: string[] = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim();
+    if (clean && !unique.some((u) => u.toLowerCase() === clean.toLowerCase())) {
+      unique.push(clean);
+    }
+  }
+  return unique;
+}
+
+export function getPrimaryProductImage(product?: ProductRecord | null): string {
+  if (!product) return '';
+  const direct = (product.image_url || product.image || '').trim();
+  if (direct) return direct;
+  if (Array.isArray(product.images)) {
+    const first = product.images.find((u) => typeof u === 'string' && u.trim().length > 0);
+    if (first) return first.trim();
+  }
+  if (Array.isArray(product.variants?._gallery)) {
+    const first = product.variants._gallery.find((u) => typeof u === 'string' && u.trim().length > 0);
+    if (first) return first.trim();
+  }
+  return '';
+}
+
+export function getProductImages(product: ProductRecord): string[] {
+  const collected: string[] = [];
+  const pushUnique = (u: unknown) => {
+    if (typeof u !== 'string') return;
+    const clean = u.trim();
+    if (clean && !collected.includes(clean)) collected.push(clean);
+  };
+
+  pushUnique(product.image_url);
+  pushUnique(product.image);
+
+  if (Array.isArray(product.images)) {
+    for (const u of product.images) pushUnique(u);
+  }
+  if (Array.isArray(product.variants?._gallery)) {
+    for (const u of product.variants._gallery) pushUnique(u);
+  }
+  return collected;
+}
+
+export function getProductVideoUrl(product: ProductRecord): string {
+  return (product.video_url || product.fb_video_url || '').trim();
+}
+
+export function isValidBdPhone(phone: string): boolean {
+  const cleaned = phone.replace(/[\s-]/g, '');
+  return /^01[3-9]\d{8}$/.test(cleaned);
+}
+
+export function validateAdvancePaymentMode(config: PaymentConfig): {
+  valid: boolean;
+  reasonEn: string;
+  reasonBn: string;
+} {
+  if (config.advance_mode === 'manual_mfs') {
+    const bkashOk = isValidBdPhone(config.manual_mfs.bkash_number);
+    const nagadOk = isValidBdPhone(config.manual_mfs.nagad_number);
+    if (!bkashOk && !nagadOk) {
+      return {
+        valid: false,
+        reasonEn: 'Enter at least one valid 11-digit Bangladeshi bKash or Nagad number (01XXXXXXXXX).',
+        reasonBn: 'অন্তত একটি সঠিক ১১-সংখ্যার বাংলাদেশি বিকাশ বা নগদ নম্বর (01XXXXXXXXX) দিন।',
+      };
+    }
+    return { valid: true, reasonEn: '', reasonBn: '' };
+  }
+
+  if (config.advance_mode === 'personal_auto') {
+    const keyOk = config.personal_auto.api_key.trim().length >= 6;
+    const webhookRaw = config.personal_auto.webhook_url.trim();
+    const webhookOk = /^https?:\/\/.+/i.test(webhookRaw);
+    if (!keyOk || !webhookOk) {
+      return {
+        valid: false,
+        reasonEn: 'Both API Key (min 6 chars) and a valid Webhook URL (https://...) are required.',
+        reasonBn: 'সঠিক API Key (কমপক্ষে ৬ অক্ষর) এবং একটি বৈধ Webhook URL (https://...) আবশ্যক।',
+      };
+    }
+    return { valid: true, reasonEn: '', reasonBn: '' };
+  }
+
+  const storeOk = config.official_gateway.store_id.trim().length >= 3;
+  const apiKeyOk = config.official_gateway.api_key.trim().length >= 6;
+  if (!storeOk || !apiKeyOk) {
+    return {
+      valid: false,
+      reasonEn: 'Both Gateway Store ID and API Key are required for Official Gateway mode.',
+      reasonBn: 'অফিশিয়াল গেটওয়ে চালুর জন্য Store ID এবং API Key উভয়ই আবশ্যক।',
+    };
+  }
+  return { valid: true, reasonEn: '', reasonBn: '' };
+}
+
+/**
+ * Normalizes order status values coming from storefront or legacy rows so
+ * 'pending', 'Pending (12h)', 'pending_12h' -> 'pending_12h',
+ * 'cancelled', 'Cancelled', 'canceled' -> 'cancelled', etc.
+ */
+export function normalizeOrderStatus(rawStatus: unknown): OrderStatus {
+  const s = String(rawStatus ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+
+  if (!s || s === 'pending' || s === 'pending_12h' || s === 'pending_(12h)' || s === 'pending12h' || s === 'awaiting_confirmation' || s === 'new') {
+    return 'pending_12h';
+  }
+  if (s.includes('pending')) return 'pending_12h';
+  if (s === 'confirmed' || s === 'accepted' || s === 'processing') return 'confirmed';
+  if (s === 'packed' || s === 'packaging' || s === 'ready_to_ship') return 'packed';
+  if (s === 'shipped' || s === 'dispatched' || s === 'in_transit' || s === 'on_the_way') return 'shipped';
+  if (s === 'delivered' || s === 'completed') return 'delivered';
+  if (s === 'cancelled' || s === 'canceled') return 'cancelled';
+  if (s === 'returned' || s === 'refunded') return 'returned';
+  return 'pending_12h';
+}
+
+export function normalizePhoneDigits(raw?: string | null): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  // Normalize Bangladeshi +8801XXXXXXXXX / 8801XXXXXXXXX -> 01XXXXXXXXX
+  if (digits.length === 13 && digits.startsWith('880')) {
+    return digits.slice(2);
+  }
+  if (digits.length === 10 && digits.startsWith('1')) {
+    return `0${digits}`;
+  }
+  return digits;
+}
+
+export function phonesMatch(a?: string | null, b?: string | null): boolean {
+  const na = normalizePhoneDigits(a);
+  const nb = normalizePhoneDigits(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.length >= 10 && nb.length >= 10) {
+    return na.slice(-10) === nb.slice(-10);
+  }
+  return false;
+}
+
+export function normalizeStorePromoCodes(
+  store: Pick<StoreRecord, 'promo_codes' | 'payment_config'>
+): PromoCoupon[] {
+  const cfg = normalizePaymentConfig(store.payment_config);
+  const fromConfig = Array.isArray(cfg.coupons) ? cfg.coupons : [];
+  const fromColumn = Array.isArray(store.promo_codes) ? store.promo_codes : [];
+
+  const byCode = new Map<string, PromoCoupon>();
+  for (const item of fromConfig) {
+    const code = String(item?.code || '').trim().toUpperCase();
+    if (!code) continue;
+    byCode.set(code, {
+      id: item.id || `cpn-${code}`,
+      code,
+      discount_type: item.discount_type === 'percentage' ? 'percentage' : 'fixed',
+      discount_value: Number(item.discount_value || 0),
+      min_order: Number(item.min_order ?? 0),
+      active: item.active !== false,
+      created_at: item.created_at || new Date().toISOString(),
+    });
+  }
+
+  for (const entry of fromColumn) {
+    const code = String(entry?.code || '').trim().toUpperCase();
+    if (!code) continue;
+    if (!byCode.has(code)) {
+      byCode.set(code, {
+        id: `cpn-${code}`,
+        code,
+        discount_type: entry.discount_type === 'percentage' ? 'percentage' : 'fixed',
+        discount_value: Number(entry.discount_value || 0),
+        min_order: Number(entry.min_order ?? 0),
+        active: entry.active !== false,
+        created_at: new Date().toISOString(),
+      });
+    }
+  }
+
+  return Array.from(byCode.values());
+}
+
+export function toStorePromoCodeEntries(coupons: PromoCoupon[]): StorePromoCodeEntry[] {
+  return coupons.map((c) => ({
+    code: c.code.trim().toUpperCase(),
+    discount_type: c.discount_type === 'percentage' ? 'percentage' : 'fixed',
+    discount_value: Number(c.discount_value || 0),
+    min_order: Math.max(0, Number(c.min_order ?? 0)),
+    active: Boolean(c.active),
+  }));
+}
+
